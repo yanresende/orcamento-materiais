@@ -15,10 +15,12 @@ import {
   deleteQuote,
   deleteQuoteItem,
   getQuoteById,
+  getQuoteItem,
   listQuotes,
   updateQuote,
   updateQuoteItem,
 } from '../db.js';
+import { autofillPrices, learnFromItem } from '../catalog.js';
 import { recordAiUsage } from '../usage.js';
 import { extractMaterialsFromFile } from '../services/extractors/index.js';
 
@@ -186,6 +188,32 @@ quotesRouter.delete('/:id', (req, res) => {
   res.status(204).send();
 });
 
+// POST /api/quotes/:id/autofill-prices — Preenche os preços já conhecidos da tabela interna
+quotesRouter.post('/:id/autofill-prices', (req, res) => {
+  const quote = getQuoteById(req.params.id);
+  if (!quote) {
+    res.status(404).json({ error: 'Orçamento não encontrado.' });
+    return;
+  }
+  const filled = autofillPrices(quote.id, quote.items);
+  res.json({ filled, quote: getQuoteById(quote.id) });
+});
+
+// POST /api/quotes/:id/confirm-prices — Marca todos os preços automáticos como conferidos
+quotesRouter.post('/:id/confirm-prices', (req, res) => {
+  const quote = getQuoteById(req.params.id);
+  if (!quote) {
+    res.status(404).json({ error: 'Orçamento não encontrado.' });
+    return;
+  }
+  for (const item of quote.items) {
+    if (!item.autoPriceDate) continue;
+    const updated = updateQuoteItem(quote.id, item.id, { confirmPrice: true });
+    if (updated) learnFromItem(item, updated, true);
+  }
+  res.json({ quote: getQuoteById(quote.id) });
+});
+
 // POST /api/quotes/:id/items — Adicionar item manualmente
 quotesRouter.post('/:id/items', (req, res) => {
   const parsed = CreateQuoteItemInputSchema.safeParse(req.body);
@@ -200,6 +228,7 @@ quotesRouter.post('/:id/items', (req, res) => {
     return;
   }
 
+  learnFromItem(null, item);
   res.status(201).json({ item });
 });
 
@@ -211,13 +240,15 @@ quotesRouter.patch('/:id/items/:itemId', (req, res) => {
     return;
   }
 
+  const before = getQuoteItem(req.params.id, req.params.itemId);
   const item = updateQuoteItem(req.params.id, req.params.itemId, parsed.data);
-  if (!item) {
+  if (!before || !item) {
     res.status(404).json({ error: 'Item não encontrado.' });
     return;
   }
 
-  res.json({ item });
+  const replacedPrice = learnFromItem(before, item, parsed.data.confirmPrice);
+  res.json({ item, replacedPrice });
 });
 
 // DELETE /api/quotes/:id/items/:itemId — Remover item

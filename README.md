@@ -37,6 +37,15 @@ Abra o endereço do sistema no navegador do celular e instale como aplicativo:
 
 A instalação exige HTTPS (a Railway já fornece) e o aplicativo precisa de internet para funcionar.
 
+## Tabela de preços
+
+Cada preço colocado em um orçamento fica guardado. No próximo, **Preencher preços conhecidos** completa os itens que já estão na tabela.
+
+- Os preços automáticos ficam marcados até alguém conferir, e o sistema avisa antes de enviar se faltar algum.
+- Corrigir um preço no orçamento atualiza a tabela. Orçamentos já feitos não mudam.
+- O produto é reconhecido mesmo com diferença de maiúsculas, acentos ou ordem das palavras. Medida e unidade precisam ser iguais: preço de caixa não preenche unidade.
+- O botão **Preços**, no rodapé da lista, abre a tabela para consultar, corrigir ou remover produtos.
+
 ## Gastos com IA
 
 O botão **Gastos com IA**, no rodapé da lista de cotações, mostra o custo de cada mês por funcionário e por modelo.

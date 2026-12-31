@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Coins, Download, FileSpreadsheet, Plus, Search, Sparkles } from 'lucide-react';
+import { Coins, Download, Tags, FileSpreadsheet, Plus, Search, Sparkles } from 'lucide-react';
 import {
   formatCurrencyBRL,
   type QuoteDetail,
@@ -7,6 +7,7 @@ import {
   type QuoteSummary,
 } from '@orcamento/shared';
 import { api, type HealthInfo } from './api/client';
+import { CatalogModal } from './components/CatalogModal';
 import { QuoteEditor } from './components/QuoteEditor';
 import { StatusBadge } from './components/StatusBadge';
 import { UploadModal } from './components/UploadModal';
@@ -23,6 +24,7 @@ export function App() {
   const [statusFilter, setStatusFilter] = useState<QuoteStatus | 'all'>('all');
   const [uploadOpen, setUploadOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
+  const [catalogOpen, setCatalogOpen] = useState(false);
   // No celular, lista e orçamento ocupam a tela inteira, um de cada vez
   const [editorOpen, setEditorOpen] = useState(false);
   const installApp = useInstallApp();
@@ -258,8 +260,16 @@ export function App() {
         <div className="flex border-t border-slate-200 pb-[env(safe-area-inset-bottom)]">
           <button
             type="button"
+            onClick={() => setCatalogOpen(true)}
+            className="flex flex-1 items-center justify-center gap-1.5 border-r border-slate-200 px-2 py-3.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 md:py-3"
+          >
+            <Tags className="h-4 w-4 shrink-0" />
+            Preços
+          </button>
+          <button
+            type="button"
             onClick={() => setUsageOpen(true)}
-            className="flex flex-1 items-center justify-center gap-2 px-3 py-3.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50 md:py-3"
+            className="flex flex-1 items-center justify-center gap-1.5 px-2 py-3.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 md:py-3"
           >
             <Coins className="h-4 w-4" />
             Gastos com IA
@@ -268,7 +278,7 @@ export function App() {
             <button
               type="button"
               onClick={installApp}
-              className="flex flex-1 items-center justify-center gap-2 border-l border-slate-200 px-3 py-3.5 text-sm font-medium text-blue-600 transition hover:bg-slate-50 md:py-3"
+              className="flex flex-1 items-center justify-center gap-1.5 border-l border-slate-200 px-2 py-3.5 text-xs font-medium text-blue-600 transition hover:bg-slate-50 md:py-3"
             >
               <Download className="h-4 w-4" />
               Instalar app
@@ -318,6 +328,7 @@ export function App() {
         onCreated={handleCreated}
       />
 
+      <CatalogModal open={catalogOpen} onClose={() => setCatalogOpen(false)} />
       <UsageModal open={usageOpen} onClose={() => setUsageOpen(false)} />
     </div>
   );

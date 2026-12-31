@@ -21,6 +21,19 @@ export interface ExtractorProviderInfo {
   description: string;
 }
 
+export interface CatalogProduct {
+  id: string;
+  description: string;
+  unit: string;
+  brand: string | null;
+  unitPrice: number;
+  updatedAt: string;
+}
+
+export const UpdateCatalogProductInputSchema = z.object({
+  unitPrice: z.number().positive(),
+});
+
 export interface AiUsageTotals {
   calls: number;
   inputTokens: number;
@@ -58,6 +71,8 @@ export const QuoteItemSchema = z.object({
   unitPrice: z.number().min(0).nullable().default(null),
   available: z.boolean().default(true),
   notes: z.string().nullable().default(null),
+  /** Preenchido enquanto o preço automático não for conferido: data do preço na tabela */
+  autoPriceDate: z.string().nullable().default(null),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -111,6 +126,8 @@ export type CreateQuoteItemInput = z.infer<typeof CreateQuoteItemInputSchema>;
 
 export const UpdateQuoteItemInputSchema = CreateQuoteItemInputSchema.partial().extend({
   position: z.number().int().min(0).optional(),
+  /** Marca o preço automático como conferido */
+  confirmPrice: z.literal(true).optional(),
 });
 
 export type UpdateQuoteItemInput = z.infer<typeof UpdateQuoteItemInputSchema>;

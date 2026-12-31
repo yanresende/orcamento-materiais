@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
+import { UpdateCatalogProductInputSchema } from '@orcamento/shared';
+import { deleteCatalogProduct, listCatalog, updateCatalogPrice } from './catalog.js';
 import { DATA_DIR, WEB_DIST_DIR } from './config.js';
 import { quotesRouter } from './routes/quotes.js';
 import { getAiUsageReport } from './usage.js';
@@ -38,6 +40,31 @@ app.get('/api/extractors', (_req, res) => {
 
 app.get('/api/usage', (_req, res) => {
   res.json(getAiUsageReport());
+});
+
+app.get('/api/catalog', (_req, res) => {
+  res.json({ products: listCatalog() });
+});
+
+app.patch('/api/catalog/:id', (req, res) => {
+  const parsed = UpdateCatalogProductInputSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Informe um preço maior que zero.' });
+    return;
+  }
+  if (!updateCatalogPrice(req.params.id, parsed.data.unitPrice)) {
+    res.status(404).json({ error: 'Produto não encontrado.' });
+    return;
+  }
+  res.json({ products: listCatalog() });
+});
+
+app.delete('/api/catalog/:id', (req, res) => {
+  if (!deleteCatalogProduct(req.params.id)) {
+    res.status(404).json({ error: 'Produto não encontrado.' });
+    return;
+  }
+  res.json({ products: listCatalog() });
 });
 
 app.use('/api/quotes', quotesRouter);

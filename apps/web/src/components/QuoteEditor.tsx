@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -11,6 +11,7 @@ import {
   MessageCircle,
   Plus,
   Share2,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ import {
   type QuoteStatus,
 } from '@orcamento/shared';
 import { api } from '../api/client';
+import { formatInputPrice, parseLocalizedNumber } from '../utils/number';
 import { downloadQuotePdf, shareQuotePdf } from '../utils/pdfExport';
 import { StatusBadge } from './StatusBadge';
 
@@ -33,19 +35,8 @@ interface QuoteEditorProps {
   onBack: () => void;
 }
 
-function parseLocalizedNumber(raw: string): number | null {
-  const trimmed = raw.trim();
-  // Teclados de celular às vezes só têm ponto: "12.50" é 12,50, mas "1.500" continua sendo 1500
-  const dotIsDecimal = /^\d*\.(\d{1,2}|\d{4,})$/.test(trimmed);
-  const cleaned = dotIsDecimal ? trimmed : trimmed.replace(/\./g, '').replace(',', '.');
-  if (!cleaned) return null;
-  const num = Number(cleaned);
-  return Number.isFinite(num) && num >= 0 ? num : null;
-}
-
-function formatInputPrice(value: number | null): string {
-  if (value === null || value === undefined) return '';
-  return value.toFixed(2).replace('.', ',');
+function formatShortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 }
 
 const MOBILE_LABEL = 'mb-0.5 block text-xs font-medium text-slate-500 md:hidden';
@@ -54,10 +45,11 @@ interface ItemRowProps {
   item: QuoteItem;
   index: number;
   onSave: (itemId: string, patch: Partial<QuoteItem>) => Promise<void>;
+  onConfirmPrice: (itemId: string) => Promise<void>;
   onDelete: (itemId: string) => Promise<void>;
 }
 
-function ItemRow({ item, index, onSave, onDelete }: ItemRowProps) {
+function ItemRow({ item, index, onSave, onConfirmPrice, onDelete }: ItemRowProps) {
   const [description, setDescription] = useState(item.description);
   const [quantity, setQuantity] = useState(String(item.quantity).replace('.', ','));
   const [unit, setUnit] = useState(item.unit);
@@ -207,12 +199,24 @@ function ItemRow({ item, index, onSave, onDelete }: ItemRowProps) {
               else e.currentTarget.blur();
             }}
             className={`w-full rounded border py-2 pl-8 pr-2 text-right md:py-1 md:pl-7 text-sm font-medium focus:border-blue-500 focus:outline-none ${
-              parsedPrice !== null
+              item.autoPriceDate
+                ? 'border-blue-500 bg-blue-50 text-slate-900'
+                : parsedPrice !== null
                 ? 'border-emerald-300 bg-emerald-50/40 text-slate-900'
                 : 'border-amber-300 bg-amber-50/40 text-slate-900'
             } disabled:bg-slate-100 disabled:border-slate-200`}
           />
         </div>
+        {item.autoPriceDate && (
+          <button
+            type="button"
+            onClick={() => void onConfirmPrice(item.id)}
+            className="mt-1 flex w-full items-center justify-center gap-1 rounded bg-blue-600 px-1.5 py-1.5 text-xs font-medium text-white hover:bg-blue-700 md:py-1"
+          >
+            <Check className="h-3.5 w-3.5 shrink-0" />
+            Preço de {formatShortDate(item.autoPriceDate)}: ok
+          </button>
+        )}
       </td>
 
       <td className="order-9 col-span-12 flex items-center justify-between text-right text-sm font-semibold whitespace-nowrap text-slate-800 md:table-cell md:w-28 md:px-2 md:py-2">
@@ -254,6 +258,13 @@ export function QuoteEditor({
 }: QuoteEditorProps) {
   const [showSource, setShowSource] = useState(false);
   const [copiedWhatsApp, setCopiedWhatsApp] = useState(false);
+  const [priceNotice, setPriceNotice] = useState<string | null>(null);
+  const [filling, setFilling] = useState(false);
+  // Envio que aguarda a pessoa decidir sobre preços ainda não conferidos
+  const [pendingSend, setPendingSend] = useState<((quote: QuoteDetail) => void) | null>(null);
+  const latestQuote = useRef(quote);
+  latestQuote.current = quote;
+  const pendingSave = useRef<Promise<unknown> | null>(null);
 
   // Novo item rápido
   const [newDesc, setNewDesc] = useState('');
@@ -279,35 +290,113 @@ export function QuoteEditor({
     setValidDays(String(quote.validDays));
     setNotes(quote.notes ?? '');
     setShowSource(false);
+    setPriceNotice(null);
+    setPendingSend(null);
   }, [quote.id]);
 
   const totals = calculateQuoteTotals(quote.items, quote.discountPercent);
+  const unconfirmedCount = quote.items.filter((i) => i.available && i.autoPriceDate).length;
+  const unpricedCount = quote.items.filter((i) => i.available && i.unitPrice === null).length;
   const hasSourceFile = Boolean(quote.sourceFilePath);
   const isSourceImage = quote.sourceMimeType?.startsWith('image/');
 
-  async function saveHeader(patch: Parameters<typeof api.updateQuote>[1]) {
-    const updated = await api.updateQuote(quote.id, patch);
-    onQuoteUpdated(updated);
-  }
-
-  async function handleSaveItem(itemId: string, patch: Partial<QuoteItem>) {
-    await api.updateItem(quote.id, itemId, {
-      description: patch.description,
-      quantity: patch.quantity,
-      unit: patch.unit,
-      brand: patch.brand,
-      unitPrice: patch.unitPrice,
-      available: patch.available,
-      notes: patch.notes,
+  /** Executa uma alteração e guarda a promessa, para um envio logo em seguida esperar por ela. */
+  function applyChange(change: () => Promise<QuoteDetail>): Promise<void> {
+    const task = change().then((updated) => {
+      latestQuote.current = updated;
+      onQuoteUpdated(updated);
     });
-    const refreshed = await api.getQuote(quote.id);
-    onQuoteUpdated(refreshed);
+    const tracked: Promise<unknown> = Promise.allSettled([pendingSave.current, task]).then(() => {
+      if (pendingSave.current === tracked) pendingSave.current = null;
+    });
+    pendingSave.current = tracked;
+    return task;
   }
 
-  async function handleDeleteItem(itemId: string) {
-    await api.deleteItem(quote.id, itemId);
-    const refreshed = await api.getQuote(quote.id);
-    onQuoteUpdated(refreshed);
+  function saveHeader(patch: Parameters<typeof api.updateQuote>[1]) {
+    return applyChange(() => api.updateQuote(quote.id, patch));
+  }
+
+  /** Todo envio ao cliente passa por aqui: usa os dados já salvos e avisa sobre preços a conferir. */
+  async function requestSend(send: (quote: QuoteDetail) => void) {
+    // Sem nada pendente, não pode haver espera: o compartilhamento exige resposta direta ao toque
+    if (pendingSave.current) await pendingSave.current;
+    const current = latestQuote.current;
+    if (current.items.some((i) => i.available && i.autoPriceDate)) {
+      setPendingSend(() => send);
+    } else {
+      send(current);
+    }
+  }
+
+  async function handleAutofill() {
+    setFilling(true);
+    try {
+      if (pendingSave.current) await pendingSave.current;
+      let filled = 0;
+      await applyChange(async () => {
+        const result = await api.autofillPrices(quote.id);
+        filled = result.filled;
+        return result.quote;
+      });
+      const missing = latestQuote.current.items.filter(
+        (i) => i.available && i.unitPrice === null,
+      ).length;
+      const filledText =
+        filled === 0
+          ? 'Nenhum destes itens está na tabela de preços ainda.'
+          : filled === 1
+            ? '1 preço preenchido.'
+            : `${filled} preços preenchidos.`;
+      const missingText =
+        missing === 0
+          ? ''
+          : ` ${missing === 1 ? 'Falta 1 item' : `Faltam ${missing} itens`}: digite o preço uma vez e ele fica guardado.`;
+      setPriceNotice(filledText + missingText);
+    } catch {
+      setPriceNotice('Não foi possível preencher os preços. Tente de novo.');
+    } finally {
+      setFilling(false);
+    }
+  }
+
+  function handleConfirmPrice(itemId: string) {
+    return applyChange(async () => {
+      await api.updateItem(quote.id, itemId, { confirmPrice: true });
+      return api.getQuote(quote.id);
+    });
+  }
+
+  function handleConfirmAll() {
+    setPriceNotice(null);
+    return applyChange(() => api.confirmPrices(quote.id));
+  }
+
+  function handleSaveItem(itemId: string, patch: Partial<QuoteItem>) {
+    return applyChange(async () => {
+      const { item, replacedPrice } = await api.updateItem(quote.id, itemId, {
+        description: patch.description,
+        quantity: patch.quantity,
+        unit: patch.unit,
+        brand: patch.brand,
+        unitPrice: patch.unitPrice,
+        available: patch.available,
+        notes: patch.notes,
+      });
+      if (replacedPrice !== null && item.unitPrice !== null) {
+        setPriceNotice(
+          `Tabela de preços atualizada: ${item.description} passou de ${formatCurrencyBRL(replacedPrice)} para ${formatCurrencyBRL(item.unitPrice)}.`,
+        );
+      }
+      return api.getQuote(quote.id);
+    });
+  }
+
+  function handleDeleteItem(itemId: string) {
+    return applyChange(async () => {
+      await api.deleteItem(quote.id, itemId);
+      return api.getQuote(quote.id);
+    });
   }
 
   async function handleAddItem(e: FormEvent) {
@@ -340,14 +429,14 @@ export function QuoteEditor({
     setShowSource((prev) => !prev);
   }
 
-  async function handleCopyWhatsApp() {
+  async function handleCopyWhatsApp(quote: QuoteDetail) {
     const summary = buildWhatsAppSummary(quote);
     await navigator.clipboard.writeText(summary);
     setCopiedWhatsApp(true);
     setTimeout(() => setCopiedWhatsApp(false), 2500);
   }
 
-  function handleOpenWhatsAppWeb() {
+  function handleOpenWhatsAppWeb(quote: QuoteDetail) {
     const summary = buildWhatsAppSummary(quote);
     const digits = (quote.customerPhone || '').replace(/\D/g, '');
     const phoneWithCountry =
@@ -422,7 +511,7 @@ export function QuoteEditor({
 
           <button
             type="button"
-            onClick={() => void handleCopyWhatsApp()}
+            onClick={() => void requestSend((q) => void handleCopyWhatsApp(q))}
             className="flex flex-1 flex-col items-center justify-center gap-1 rounded-lg border border-emerald-600 bg-emerald-50 px-1 py-2 text-xs md:inline-flex md:flex-none md:flex-row md:gap-1.5 md:px-3 md:py-1.5 md:text-sm font-medium text-emerald-700 hover:bg-emerald-100"
           >
             {copiedWhatsApp ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
@@ -431,7 +520,7 @@ export function QuoteEditor({
 
           <button
             type="button"
-            onClick={handleOpenWhatsAppWeb}
+            onClick={() => void requestSend(handleOpenWhatsAppWeb)}
             title="Enviar o orçamento em texto pelo WhatsApp"
             className="flex flex-1 flex-col items-center justify-center gap-1 rounded-lg bg-emerald-600 px-1 py-2 text-xs md:inline-flex md:flex-none md:flex-row md:gap-1.5 md:px-3 md:py-1.5 md:text-sm font-medium text-white hover:bg-emerald-700"
           >
@@ -441,7 +530,7 @@ export function QuoteEditor({
 
           <button
             type="button"
-            onClick={() => downloadQuotePdf(quote)}
+            onClick={() => void requestSend(downloadQuotePdf)}
             className="flex flex-1 flex-col items-center justify-center gap-1 rounded-lg bg-blue-600 px-1 py-2 text-xs md:inline-flex md:flex-none md:flex-row md:gap-1.5 md:px-3 md:py-1.5 md:text-sm font-medium text-white hover:bg-blue-700"
           >
             <FileDown className="h-4 w-4" />
@@ -538,6 +627,49 @@ export function QuoteEditor({
             </div>
           </div>
 
+          {/* Preços automáticos */}
+          {(unpricedCount > 0 || unconfirmedCount > 0 || priceNotice) && (
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3 md:p-4">
+              {unpricedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleAutofill()}
+                  disabled={filling}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-blue-600 px-4 py-3 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-60 md:w-auto md:py-2"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  {filling ? 'Preenchendo...' : 'Preencher preços conhecidos'}
+                </button>
+              )}
+              {priceNotice && (
+                <p role="status" className="text-sm text-slate-700">
+                  {priceNotice}
+                </p>
+              )}
+              {unconfirmedCount > 0 && (
+                <div className="rounded-lg bg-amber-50 px-3 py-3 text-sm text-amber-900">
+                  <p>
+                    <strong>
+                      {unconfirmedCount === 1
+                        ? 'Confira 1 preço automático.'
+                        : `Confira ${unconfirmedCount} preços automáticos.`}
+                    </strong>{' '}
+                    Eles vieram de orçamentos anteriores e podem ter mudado. Se algum mudou, corrija
+                    no item e a tabela é atualizada junto.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmAll()}
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-medium text-amber-900 hover:bg-amber-100 md:py-1.5"
+                  >
+                    <Check className="h-4 w-4" />
+                    Conferi todos
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Tabela de Itens */}
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
             <div className="overflow-x-auto">
@@ -572,6 +704,7 @@ export function QuoteEditor({
                         item={item}
                         index={idx}
                         onSave={handleSaveItem}
+                        onConfirmPrice={handleConfirmPrice}
                         onDelete={handleDeleteItem}
                       />
                     ))
@@ -752,6 +885,46 @@ export function QuoteEditor({
         )}
       </div>
 
+      {pendingSend && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-3 sm:items-center">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="unconfirmed-title"
+            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl"
+          >
+            <h2 id="unconfirmed-title" className="text-lg font-semibold text-slate-900">
+              {unconfirmedCount === 1
+                ? '1 preço ainda não foi conferido'
+                : `${unconfirmedCount} preços ainda não foram conferidos`}
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Eles foram preenchidos pela tabela e podem estar desatualizados.
+            </p>
+            <div className="mt-5 space-y-2">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setPendingSend(null)}
+                className="w-full rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700"
+              >
+                Voltar e conferir
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingSend(null);
+                  pendingSend(latestQuote.current);
+                }}
+                className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Enviar assim mesmo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Barra fixa do celular: total e envio sempre ao alcance do polegar */}
       <div className="flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
         <div className="min-w-0">
@@ -762,7 +935,7 @@ export function QuoteEditor({
         </div>
         <button
           type="button"
-          onClick={() => void shareQuotePdf(quote)}
+          onClick={() => void requestSend((q) => void shareQuotePdf(q))}
           className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-base font-semibold text-white active:bg-blue-700"
         >
           <Share2 className="h-5 w-5" />

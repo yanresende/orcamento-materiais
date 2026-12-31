@@ -11,13 +11,16 @@ import logoUrl from '../assets/logo-pdf.jpg?inline';
 
 type Rgb = [number, number, number];
 
-// Página na proporção de uma tela de celular: em A4 o texto fica minúsculo no WhatsApp.
+// Página estreita como a tela do celular: em A4 o texto fica minúsculo no WhatsApp.
 const PAGE_WIDTH = 105;
-const PAGE_HEIGHT = 187;
+// A altura acompanha a lista, para o cliente rolar uma página só (cabem uns 35 a 40 itens).
+// O limite existe para o texto não sumir se alguém imprimir em A4.
+const MIN_PAGE_HEIGHT = 148;
+const MAX_PAGE_HEIGHT = 500;
+const FOOTER_HEIGHT = 13;
 const MARGIN = 8;
 const RIGHT = PAGE_WIDTH - MARGIN;
 const CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2;
-const CONTENT_BOTTOM = PAGE_HEIGHT - 13;
 
 const BLUE: Rgb = [12, 42, 140]; // mesma cor de fundo de logo-pdf.jpg
 const GOLD: Rgb = [250, 190, 20];
@@ -43,8 +46,9 @@ function money(value: number): string {
   return clean(formatCurrencyBRL(value));
 }
 
-export function buildQuotePdf(quote: QuoteDetail): File {
-  const doc = new jsPDF({ unit: 'mm', format: [PAGE_WIDTH, PAGE_HEIGHT], compress: true });
+function renderQuote(quote: QuoteDetail, pageHeight: number): { doc: jsPDF; endY: number } {
+  const contentBottom = pageHeight - FOOTER_HEIGHT;
+  const doc = new jsPDF({ unit: 'mm', format: [PAGE_WIDTH, pageHeight], compress: true });
   const totals = calculateQuoteTotals(quote.items, quote.discountPercent);
   const availableItems = quote.items.filter((i) => i.available);
   const unavailableItems = quote.items.filter((i) => !i.available);
@@ -66,7 +70,7 @@ export function buildQuotePdf(quote: QuoteDetail): File {
   }
 
   function newPage(): void {
-    doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+    doc.addPage([PAGE_WIDTH, pageHeight]);
     doc.setFillColor(...BLUE);
     doc.rect(0, 0, PAGE_WIDTH, 10, 'F');
     doc.setFillColor(...GOLD);
@@ -77,7 +81,7 @@ export function buildQuotePdf(quote: QuoteDetail): File {
   }
 
   function ensureSpace(height: number): void {
-    if (y + height > CONTENT_BOTTOM) newPage();
+    if (y + height > contentBottom) newPage();
   }
 
   /** Escreve linha a linha para textos longos poderem continuar na página seguinte. */
@@ -99,32 +103,34 @@ export function buildQuotePdf(quote: QuoteDetail): File {
 
   // Cabeçalho com a logo
   doc.setFillColor(...BLUE);
-  doc.rect(0, 0, PAGE_WIDTH, 44, 'F');
+  doc.rect(0, 0, PAGE_WIDTH, 36, 'F');
   doc.setFillColor(...GOLD);
-  doc.rect(0, 44, PAGE_WIDTH, 1.2, 'F');
-  doc.addImage(logoUrl, 'JPEG', MARGIN, 5, 36.3, 34);
+  doc.rect(0, 36, PAGE_WIDTH, 1.2, 'F');
+  doc.addImage(logoUrl, 'JPEG', MARGIN, 3.5, 30.9, 29);
   style(17, WHITE, true);
-  doc.text('Orçamento', RIGHT, 16, { align: 'right' });
+  doc.text('Orçamento', RIGHT, 13, { align: 'right' });
   style(10, GOLD, true);
-  doc.text(quote.code, RIGHT, 22.5, { align: 'right' });
+  doc.text(quote.code, RIGHT, 19, { align: 'right' });
   style(9, WHITE);
-  doc.text(new Date(quote.createdAt).toLocaleDateString('pt-BR'), RIGHT, 31, { align: 'right' });
+  doc.text(new Date(quote.createdAt).toLocaleDateString('pt-BR'), RIGHT, 26.5, { align: 'right' });
   doc.text(
     `Válido por ${quote.validDays} ${quote.validDays === 1 ? 'dia' : 'dias'}`,
     RIGHT,
-    36,
+    31,
     { align: 'right' },
   );
 
   // Cliente
-  y = 54;
+  y = 45;
   writeLines(wrap(quote.customerName, CONTENT_WIDTH, 14, true), 14, INK, true);
   const contact = [
     quote.customerPhone,
     quote.assignedTo ? `Atendente: ${quote.assignedTo}` : null,
   ].filter((part): part is string => Boolean(part));
-  for (const part of contact) writeLines(wrap(part, CONTENT_WIDTH, 9.5), 9.5, MUTED);
-  y += 5;
+  if (contact.length > 0) {
+    writeLines(wrap(contact.join('  \u2022  '), CONTENT_WIDTH, 9.5), 9.5, MUTED);
+  }
+  y += 3.5;
 
   // Itens
   sectionTitle(
@@ -135,35 +141,33 @@ export function buildQuotePdf(quote: QuoteDetail): File {
   y -= 2;
 
   for (const item of availableItems) {
-    const description = wrap(item.description, CONTENT_WIDTH, 10.5, true);
-    const details = [item.brand ? `Marca: ${item.brand}` : null, item.notes]
-      .filter((part): part is string => Boolean(part))
-      .flatMap((part) => wrap(part, CONTENT_WIDTH, 9));
-    const height =
-      5 + description.length * lineHeight(10.5) + details.length * lineHeight(9) + 6;
+    const priced = item.unitPrice !== null;
+    const quantity = `${formatQuantity(item.quantity)} ${item.unit}`;
+    const price = priced ? money(item.quantity * (item.unitPrice ?? 0)) : 'A consultar';
+    style(10.5, BLUE, true);
+    const descriptionWidth = CONTENT_WIDTH - doc.getTextWidth(price) - 4;
+    const description = wrap(item.description, descriptionWidth, 10, true);
+    const summary = [
+      priced ? `${quantity} x ${money(item.unitPrice ?? 0)}` : quantity,
+      item.brand,
+    ].filter((part): part is string => Boolean(part));
+    const details = [
+      ...wrap(summary.join('  \u2022  '), CONTENT_WIDTH, 8.5),
+      ...(item.notes ? wrap(item.notes, CONTENT_WIDTH, 8.5) : []),
+    ];
+    const height = 5 + description.length * lineHeight(10) + details.length * lineHeight(8.5);
     // Um item nunca é dividido entre páginas, a não ser que não caiba em uma inteira
-    if (height < CONTENT_BOTTOM - 17) ensureSpace(height);
+    if (height < contentBottom - 17) ensureSpace(height);
 
     doc.setDrawColor(...LINE);
     doc.setLineWidth(0.25);
     doc.line(MARGIN, y, RIGHT, y);
-    y += 5.2;
-    writeLines(description, 10.5, INK, true);
-    writeLines(details, 9, MUTED);
-
-    y += 0.6;
-    const quantity = clean(`${formatQuantity(item.quantity)} ${item.unit}`);
-    const priced = item.unitPrice !== null;
-    style(10, MUTED);
-    doc.text(priced ? `${quantity} x ${money(item.unitPrice ?? 0)}` : quantity, MARGIN, y);
-    style(11, priced ? BLUE : AMBER, true);
-    doc.text(
-      priced ? money(item.quantity * (item.unitPrice ?? 0)) : 'A consultar',
-      RIGHT,
-      y,
-      { align: 'right' },
-    );
-    y += 4;
+    y += 4.6;
+    style(10.5, priced ? BLUE : AMBER, true);
+    doc.text(price, RIGHT, y, { align: 'right' });
+    writeLines(description, 10, INK, true);
+    writeLines(details, 8.5, MUTED);
+    y -= 1.4;
   }
 
   // Total
@@ -213,12 +217,34 @@ export function buildQuotePdf(quote: QuoteDetail): File {
   for (let page = 1; page <= pageCount; page += 1) {
     doc.setPage(page);
     style(8.5, MUTED);
-    doc.text(clean(quote.storeName), MARGIN, PAGE_HEIGHT - 6);
+    doc.text(clean(quote.storeName), MARGIN, pageHeight - 6);
     if (pageCount > 1) {
-      doc.text(`${page} de ${pageCount}`, RIGHT, PAGE_HEIGHT - 6, { align: 'right' });
+      doc.text(`${page} de ${pageCount}`, RIGHT, pageHeight - 6, { align: 'right' });
     }
   }
   doc.setProperties({ title: `Orçamento ${quote.code}`, author: quote.storeName });
+  return { doc, endY: y };
+}
+
+export function buildQuotePdf(quote: QuoteDetail): File {
+  const draft = renderQuote(quote, MAX_PAGE_HEIGHT);
+  const { endY } = draft;
+  let { doc } = draft;
+  const pageCount = doc.getNumberOfPages();
+  if (pageCount === 1) {
+    // Coube em uma página: refaz com a altura exata do conteúdo
+    doc = renderQuote(quote, Math.max(MIN_PAGE_HEIGHT, endY + FOOTER_HEIGHT)).doc;
+  } else {
+    // Divide a lista por igual, para a última página não sair quase vazia
+    const average = ((pageCount - 1) * MAX_PAGE_HEIGHT + endY + FOOTER_HEIGHT) / pageCount;
+    for (let height = Math.ceil(average); height < MAX_PAGE_HEIGHT; height += 8) {
+      const balanced = renderQuote(quote, height).doc;
+      if (balanced.getNumberOfPages() === pageCount) {
+        doc = balanced;
+        break;
+      }
+    }
+  }
 
   const safeCustomer = quote.customerName
     .normalize('NFD')

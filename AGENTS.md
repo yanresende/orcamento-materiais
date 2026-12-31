@@ -42,6 +42,7 @@ orcamento-materiais/
     │       ├── index.ts              # Bootstrap Express, /api/health, /api/extractors e build do frontend em produção
     │       ├── config.ts             # Carrega o .env e define DATA_DIR, UPLOADS_DIR e WEB_DIST_DIR
     │       ├── db.ts                 # Schema SQLite (quotes, quote_items) e funções CRUD
+    │       ├── catalog.ts            # Tabela interna de preços: reconhece produtos, aprende e preenche
     │       ├── usage.ts              # Tabela ai_usage, preços por modelo e relatório mensal de gastos com IA
     │       ├── types.d.ts            # Declaração de módulo para pdf-parse/lib/pdf-parse.js
     │       ├── routes/
@@ -65,6 +66,7 @@ orcamento-materiais/
             ├── utils/pdfExport.ts    # Gerador de PDF do orçamento (jsPDF), com a logo e página em formato de celular
             └── components/
                 ├── UploadModal.tsx   # Upload drag-and-drop (PDF/foto), seletor de provedor, ou lista manual
+                ├── CatalogModal.tsx  # Consulta e edição da tabela interna de preços
                 ├── UsageModal.tsx    # Gastos com IA por mês, funcionário e modelo
                 ├── QuoteEditor.tsx   # Planilha inline de precificação + visualizador do PDF original
                 └── StatusBadge.tsx   # Badges de status (pending, in_progress, ready, sent)
@@ -83,6 +85,7 @@ orcamento-materiais/
 - [x] **Endpoints de diagnóstico**: `GET /api/health` e `GET /api/extractors`.
 - [x] **Pronto para a Railway (serviço único)**: `pnpm start` sobe a API, que também serve `apps/web/dist`. Banco e uploads ficam em `DATA_DIR` (volume persistente). Passo a passo no `README.md`. Não criar `railway.json`: a Railway descontinuou o Config as Code.
 - [x] **Contador de gastos com IA**: provedores informam os tokens via `input.onUsage`, a rota de upload grava em `ai_usage` com o custo do dia e `GET /api/usage` agrupa por mês. Ao trocar o modelo padrão, atualizar `DEFAULT_PRICES` em `usage.ts`.
+- [x] **Tabela interna de preços (`catalog_products`)**: vale sempre o último preço informado por produto + unidade. Aprende nas rotas de itens (`learnFromItem`) e preenche só itens sem preço (`autofill-prices`). Preço automático fica com `autoPriceDate` até ser conferido ou alterado, e todo envio (PDF, WhatsApp, copiar) passa por `requestSend`, que avisa se houver algum sem conferir.
 - [x] **Sem CORS**: frontend e API usam a mesma origem (em dev, via proxy do Vite).
 
 ### Frontend (`apps/web`)
@@ -95,7 +98,7 @@ orcamento-materiais/
   - Adição rápida de novos itens no rodapé da tabela e exclusão de itens.
   - Desconto percentual, validade em dias, nome da loja e observações gerais editáveis.
 - [x] **Visualizador lado a lado ("Ver PDF Original")** para o funcionário conferir o arquivo do cliente enquanto digita os preços.
-- [x] **PDF da BH Utilidades** via `jsPDF`: página de 105 x 187 mm (proporção de celular, pois o cliente abre no WhatsApp), logo embutida (`src/assets/logo-pdf.jpg`), itens em blocos que não se dividem entre páginas. No celular, "Enviar PDF" abre o compartilhamento nativo; a geração precisa continuar síncrona para o navegador permitir isso.
+- [x] **PDF da BH Utilidades** via `jsPDF`: página de 105 mm de largura (o cliente abre no WhatsApp) e altura conforme a lista, até 500 mm, logo embutida (`src/assets/logo-pdf.jpg`), itens em blocos que não se dividem entre páginas. No celular, "Enviar PDF" abre o compartilhamento nativo; a geração precisa continuar síncrona para o navegador permitir isso.
 - [x] **Uso no celular (foco principal)**: abaixo de 768px (`md`), lista e orçamento ocupam a tela inteira, os itens viram cartões e há barra fixa com total e envio. Fotos grandes são reduzidas antes do upload (`utils/image.ts`).
 - [x] **Aplicativo instalável (PWA)**: `public/manifest.webmanifest`, ícones e botão "Instalar app" (`utils/install.ts`). Sem service worker de propósito: o sistema depende do servidor e não funciona offline.
 - [x] **WhatsApp**: botão "Copiar WhatsApp" (texto formatado) e botão "WhatsApp" (abre `wa.me` já com o telefone do cliente e a mensagem).
@@ -113,6 +116,11 @@ orcamento-materiais/
 | `GET` | `/api/health` | Status da API, provedor ativo, lista de provedores e nome padrão da loja |
 | `GET` | `/api/extractors` | Lista todos os provedores registrados e indica quais estão configurados |
 | `GET` | `/api/usage` | Gastos com IA por mês, com detalhe por funcionário e por modelo |
+| `GET` | `/api/catalog` | Lista a tabela interna de preços |
+| `PATCH` | `/api/catalog/:id` | Altera o preço de um produto da tabela |
+| `DELETE` | `/api/catalog/:id` | Remove um produto da tabela |
+| `POST` | `/api/quotes/:id/autofill-prices` | Preenche os itens sem preço que estão na tabela |
+| `POST` | `/api/quotes/:id/confirm-prices` | Marca todos os preços automáticos como conferidos |
 | `GET` | `/api/quotes` | Lista todas as cotações com totais calculados |
 | `GET` | `/api/quotes/:id` | Detalhes de uma cotação + lista ordenada de `items` |
 | `GET` | `/api/quotes/:id/file` | Serve o PDF ou imagem original enviado pelo cliente |
@@ -163,7 +171,7 @@ pnpm typecheck
 
 ### Prioridade Alta (Próximos passos mais úteis para a operação da loja)
 - [ ] **Botão "Re-extrair itens do PDF"**: permitir rodar novamente a extração em um orçamento já existente (ex: depois de trocar de provedor ou configurar uma chave de IA) com opção de substituir ou mesclar os itens.
-- [ ] **Catálogo de produtos / Histórico de preços (Autocompletar)**: criar tabela `catalog_products` no SQLite para sugerir automaticamente descrição, marca e último preço praticado quando o funcionário digitar um item recorrente (ex: "Cimento CP-II 50kg").
+- [ ] **Sugestões por semelhança**: a tabela de preços só preenche nomes equivalentes (`productKey`); falta sugerir produtos parecidos e autocompletar ao digitar.
 - [ ] **Setas `↑/↓` na planilha**: `Enter` já pula para o próximo preço; faltam as setas.
 - [ ] **Exportação para Excel (`.xlsx`) / CSV**: útil para clientes construtoras que pedem a cotação em planilha.
 - [ ] **Teste real com PDFs de clientes**: criar pasta `apps/api/tests/fixtures/` com exemplos reais/anonimizados de PDFs (digital, tabela complexa, escaneado) e ajustar o prompt em `extractors/prompt.ts` conforme os casos reais da loja.

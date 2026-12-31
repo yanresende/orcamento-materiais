@@ -62,6 +62,14 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_quote_items_quote_id ON quote_items(quote_id, position);
 `);
 
+// Bancos criados antes da tabela de preços não têm esta coluna
+const itemColumns = db.prepare('PRAGMA table_info(quote_items)').all() as unknown as Array<{
+  name: string;
+}>;
+if (!itemColumns.some((column) => column.name === 'auto_price_date')) {
+  db.exec('ALTER TABLE quote_items ADD COLUMN auto_price_date TEXT');
+}
+
 interface QuoteRow {
   id: string;
   code: string;
@@ -93,6 +101,7 @@ interface QuoteItemRow {
   unit_price: number | null;
   available: number;
   notes: string | null;
+  auto_price_date: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -131,6 +140,7 @@ function mapItemRow(row: QuoteItemRow): QuoteItem {
     unitPrice: row.unit_price,
     available: row.available === 1,
     notes: row.notes,
+    autoPriceDate: row.auto_price_date,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -357,6 +367,13 @@ export function addQuoteItem(quoteId: string, input: CreateQuoteItemInput): Quot
   return mapItemRow(row);
 }
 
+export function getQuoteItem(quoteId: string, itemId: string): QuoteItem | null {
+  const row = db
+    .prepare('SELECT * FROM quote_items WHERE id = ? AND quote_id = ?')
+    .get(itemId, quoteId) as unknown as QuoteItemRow | undefined;
+  return row ? mapItemRow(row) : null;
+}
+
 export function updateQuoteItem(
   quoteId: string,
   itemId: string,
@@ -370,6 +387,7 @@ export function updateQuoteItem(
 
   const existing = mapItemRow(row);
   const now = new Date().toISOString();
+  const priceChanged = input.unitPrice !== undefined && input.unitPrice !== existing.unitPrice;
 
   db.prepare(
     `UPDATE quote_items SET
@@ -381,6 +399,7 @@ export function updateQuoteItem(
       unit_price = ?,
       available = ?,
       notes = ?,
+      auto_price_date = ?,
       updated_at = ?
      WHERE id = ? AND quote_id = ?`,
   ).run(
@@ -392,6 +411,7 @@ export function updateQuoteItem(
     input.unitPrice !== undefined ? input.unitPrice : existing.unitPrice,
     input.available !== undefined ? (input.available ? 1 : 0) : existing.available ? 1 : 0,
     input.notes !== undefined ? input.notes : existing.notes,
+    priceChanged || input.confirmPrice ? null : existing.autoPriceDate,
     now,
     itemId,
     quoteId,

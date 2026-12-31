@@ -1,5 +1,6 @@
 import type {
   AiUsageReport,
+  CatalogProduct,
   CreateQuoteItemInput,
   ExtractorProviderInfo,
   QuoteDetail,
@@ -45,6 +46,35 @@ export const api = {
   async getUsage(): Promise<AiUsageReport> {
     const res = await fetch('/api/usage');
     return handleResponse<AiUsageReport>(res);
+  },
+
+  async listCatalog(): Promise<CatalogProduct[]> {
+    const res = await fetch('/api/catalog');
+    return (await handleResponse<{ products: CatalogProduct[] }>(res)).products;
+  },
+
+  async updateCatalogPrice(id: string, unitPrice: number): Promise<CatalogProduct[]> {
+    const res = await fetch(`/api/catalog/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ unitPrice }),
+    });
+    return (await handleResponse<{ products: CatalogProduct[] }>(res)).products;
+  },
+
+  async deleteCatalogProduct(id: string): Promise<CatalogProduct[]> {
+    const res = await fetch(`/api/catalog/${id}`, { method: 'DELETE' });
+    return (await handleResponse<{ products: CatalogProduct[] }>(res)).products;
+  },
+
+  async autofillPrices(quoteId: string): Promise<{ filled: number; quote: QuoteDetail }> {
+    const res = await fetch(`/api/quotes/${quoteId}/autofill-prices`, { method: 'POST' });
+    return handleResponse<{ filled: number; quote: QuoteDetail }>(res);
+  },
+
+  async confirmPrices(quoteId: string): Promise<QuoteDetail> {
+    const res = await fetch(`/api/quotes/${quoteId}/confirm-prices`, { method: 'POST' });
+    return (await handleResponse<{ quote: QuoteDetail }>(res)).quote;
   },
 
   async listQuotes(): Promise<QuoteSummary[]> {
@@ -114,14 +144,13 @@ export const api = {
     quoteId: string,
     itemId: string,
     input: UpdateQuoteItemInput,
-  ): Promise<QuoteItem> {
+  ): Promise<{ item: QuoteItem; replacedPrice: number | null }> {
     const res = await fetch(`/api/quotes/${quoteId}/items/${itemId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
     });
-    const data = await handleResponse<{ item: QuoteItem }>(res);
-    return data.item;
+    return handleResponse<{ item: QuoteItem; replacedPrice: number | null }>(res);
   },
 
   async deleteItem(quoteId: string, itemId: string): Promise<void> {
