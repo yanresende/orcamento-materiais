@@ -1,10 +1,20 @@
 import type { ExtractedItem, ExtractorProviderInfo } from '@orcamento/shared';
 
+/** Tokens cobrados em uma chamada de IA (saída inclui o raciocínio do modelo) */
+export interface TokenUsage {
+  provider: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+}
+
 export interface ExtractionInput {
   buffer: Buffer;
   filePath: string;
   fileName: string;
   mimeType: string;
+  /** Chamar assim que a API responder, antes de interpretar a resposta: ela é cobrada mesmo se vier inválida */
+  onUsage?: (usage: TokenUsage) => void;
 }
 
 export interface MaterialExtractorProvider {

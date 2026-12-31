@@ -54,6 +54,18 @@ export class GeminiExtractorProvider implements MaterialExtractorProvider {
       },
     });
 
+    const usage = interaction.usage;
+    if (usage) {
+      const inputTokens = usage.total_input_tokens ?? 0;
+      input.onUsage?.({
+        provider: this.id,
+        model,
+        inputTokens,
+        // O raciocínio vem separado da resposta, mas é cobrado como saída
+        outputTokens: (usage.total_output_tokens ?? 0) + (usage.total_thought_tokens ?? 0),
+      });
+    }
+
     return parseItemsFromJsonText(interaction.output_text || '');
   }
 }

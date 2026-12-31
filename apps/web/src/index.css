@@ -1,7 +1,22 @@
 @import "tailwindcss";
 
+@theme {
+  /* Azul da logo da BH Utilidades */
+  --color-blue-600: #1241b5;
+  --color-blue-700: #0c2a8c;
+}
+
 @layer base {
   body {
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+}
+
+/* Abaixo de 16px o iPhone dá zoom na página ao tocar no campo */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
   }
 }

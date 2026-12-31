@@ -3,6 +3,7 @@ import path from 'node:path';
 import express from 'express';
 import { DATA_DIR, WEB_DIST_DIR } from './config.js';
 import { quotesRouter } from './routes/quotes.js';
+import { getAiUsageReport } from './usage.js';
 import {
   listExtractorProviders,
   resolveDefaultProvider,
@@ -23,7 +24,7 @@ app.get('/api/health', (_req, res) => {
       label: active.label,
     },
     providers,
-    storeName: process.env.STORE_NAME?.trim() || 'Loja de Materiais',
+    storeName: process.env.STORE_NAME?.trim() || 'BH Utilidades',
   });
 });
 
@@ -33,6 +34,10 @@ app.get('/api/extractors', (_req, res) => {
     activeProviderId: active.id,
     providers: listExtractorProviders(),
   });
+});
+
+app.get('/api/usage', (_req, res) => {
+  res.json(getAiUsageReport());
 });
 
 app.use('/api/quotes', quotesRouter);

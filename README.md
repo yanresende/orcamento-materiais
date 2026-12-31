@@ -6,7 +6,7 @@ Sistema web interno para receber listas de materiais enviadas por clientes (PDF 
 
 - `packages/shared` — Tipos TypeScript, schemas Zod, cálculos de totais e formatador de resumo para WhatsApp.
 - `apps/api` — Backend Express + SQLite nativo (`node:sqlite`, zero setup) + camada **modular de extratores** (`src/services/extractors/`).
-- `apps/web` — Interface React + Vite + Tailwind CSS com upload drag-and-drop, seletor de provedor, visualização do PDF original lado a lado, planilha de precificação, cópia para WhatsApp e exportação em PDF (`jsPDF`).
+- `apps/web` — Interface React + Vite + Tailwind CSS com upload drag-and-drop, seletor de provedor, visualização do PDF original lado a lado, planilha de precificação, cópia para WhatsApp e PDF com a logo da loja (`jsPDF`), adaptada ao celular e instalável como aplicativo.
 
 ## Extração Modular (Use Qualquer API)
 
@@ -27,6 +27,24 @@ Se você configurar **mais de um provedor** no `.env`, o modal de upload mostra 
 
 1. Crie um arquivo em `apps/api/src/services/extractors/meu-provedor.provider.ts` implementando `MaterialExtractorProvider`.
 2. Registre-o em `apps/api/src/services/extractors/index.ts` com `registerExtractorProvider(new MeuProvedor())`.
+
+## Usar no celular
+
+Abra o endereço do sistema no navegador do celular e instale como aplicativo:
+
+- **Android (Chrome):** toque em **Instalar app**, no rodapé da lista, ou no menu ⋮ → *Adicionar à tela inicial*.
+- **iPhone (Safari):** toque em Compartilhar → *Adicionar à Tela de Início*.
+
+A instalação exige HTTPS (a Railway já fornece) e o aplicativo precisa de internet para funcionar.
+
+## Gastos com IA
+
+O botão **Gastos com IA**, no rodapé da lista de cotações, mostra o custo de cada mês por funcionário e por modelo.
+
+- Cada leitura grava os tokens informados pela API e o custo pelo preço do dia. Excluir um orçamento não apaga o gasto.
+- `USD_BRL_RATE` converte para reais; mudar a cotação recalcula também os meses anteriores. Sem ela, os valores saem em dólar.
+- Os preços ficam em `apps/api/src/usage.ts`. Para outro modelo ou preço novo, use `AI_PRICES=modelo=entrada/saida` (US$ por 1 milhão de tokens).
+- É uma estimativa: não inclui impostos nem desconta a cota gratuita do Gemini. O valor oficial é o da fatura do provedor.
 
 ## Como rodar
 
@@ -59,7 +77,8 @@ Um único serviço roda tudo: a API também serve o site compilado.
    | `RAILPACK_NODE_VERSION` | `24` |
    | `TZ` | `America/Sao_Paulo` |
    | `STORE_NAME` | Nome da loja |
-   | `GEMINI_API_KEY` | Chave da IA (ou a de outro provedor) |
+   | `GEMINI_API_KEY` e/ou `ANTHROPIC_API_KEY` | Chaves das IAs que quiser usar |
+   | `USD_BRL_RATE` | Cotação do dólar para o contador de gastos (ex: `5.50`) |
 
    Não defina `PORT`: a Railway preenche sozinha.
 4. Em Settings, use `/api/health` como healthcheck e gere o domínio público.

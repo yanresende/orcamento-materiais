@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FileSpreadsheet, Plus, Search, Sparkles } from 'lucide-react';
+import { Coins, Download, FileSpreadsheet, Plus, Search, Sparkles } from 'lucide-react';
 import {
   formatCurrencyBRL,
   type QuoteDetail,
@@ -10,6 +10,8 @@ import { api, type HealthInfo } from './api/client';
 import { QuoteEditor } from './components/QuoteEditor';
 import { StatusBadge } from './components/StatusBadge';
 import { UploadModal } from './components/UploadModal';
+import { UsageModal } from './components/UsageModal';
+import { useInstallApp } from './utils/install';
 
 export function App() {
   const [health, setHealth] = useState<HealthInfo | null>(null);
@@ -20,6 +22,10 @@ export function App() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<QuoteStatus | 'all'>('all');
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
+  // No celular, lista e orçamento ocupam a tela inteira, um de cada vez
+  const [editorOpen, setEditorOpen] = useState(false);
+  const installApp = useInstallApp();
 
   async function refreshList(keepSelection = true) {
     try {
@@ -37,6 +43,25 @@ export function App() {
     void api.getHealth().then(setHealth).catch(() => null);
     void refreshList(false);
   }, []);
+
+  useEffect(() => {
+    // Faz o botão "voltar" do Android retornar à lista em vez de fechar o aplicativo
+    const onPopState = () => setEditorOpen(false);
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  function openQuote(id: string) {
+    setSelectedId(id);
+    if (!editorOpen && window.matchMedia('(max-width: 767px)').matches) {
+      window.history.pushState({ editor: true }, '');
+      setEditorOpen(true);
+    }
+  }
+
+  function closeEditor() {
+    if (editorOpen) window.history.back();
+  }
 
   useEffect(() => {
     if (!selectedId) {
@@ -73,7 +98,7 @@ export function App() {
   function handleCreated(created: QuoteDetail) {
     setUploadOpen(false);
     setActiveQuote(created);
-    setSelectedId(created.id);
+    openQuote(created.id);
     void refreshList(true);
   }
 
@@ -97,21 +122,24 @@ export function App() {
       return remaining;
     });
     setActiveQuote(null);
+    closeEditor();
   }
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-slate-50">
+    <div className="flex h-dvh w-full overflow-hidden bg-slate-50">
       {/* Sidebar esquerda */}
-      <aside className="flex w-80 shrink-0 flex-col border-r border-slate-200 bg-white">
+      <aside
+        className={`w-full shrink-0 flex-col border-r border-slate-200 bg-white md:flex md:w-80 ${
+          editorOpen ? 'hidden' : 'flex'
+        }`}
+      >
         <div className="border-b border-slate-200 p-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-white">
-                <FileSpreadsheet className="h-5 w-5" />
-              </div>
+              <img src="/logo.webp" alt="BH Utilidades" className="h-12 w-auto" />
               <div>
                 <h1 className="text-sm font-bold text-slate-900 leading-tight">
-                  Cotações de Materiais
+                  Orçamentos
                 </h1>
                 <p className="text-[11px] text-slate-500 flex items-center gap-1">
                   <Sparkles className="h-3 w-3 text-blue-500" />
@@ -124,7 +152,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setUploadOpen(true)}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 py-2 text-sm font-medium text-white shadow-xs hover:bg-blue-700 transition"
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 py-3 text-sm font-medium text-white shadow-xs md:py-2 hover:bg-blue-700 transition"
           >
             <Plus className="h-4 w-4" />
             Nova Lista (PDF / Foto)
@@ -137,7 +165,7 @@ export function App() {
               placeholder="Buscar cliente, código..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-3 py-1.5 text-sm focus:border-blue-500 focus:bg-white focus:outline-none"
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-3 py-2.5 md:py-1.5 text-sm focus:border-blue-500 focus:bg-white focus:outline-none"
             />
           </div>
 
@@ -155,7 +183,7 @@ export function App() {
                 key={key}
                 type="button"
                 onClick={() => setStatusFilter(key)}
-                className={`rounded-md px-2 py-1 text-xs font-medium transition whitespace-nowrap ${
+                className={`rounded-md px-3 py-2 text-xs md:px-2 md:py-1 font-medium transition whitespace-nowrap ${
                   statusFilter === key
                     ? 'bg-slate-900 text-white'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -184,7 +212,7 @@ export function App() {
                 <button
                   key={q.id}
                   type="button"
-                  onClick={() => setSelectedId(q.id)}
+                  onClick={() => openQuote(q.id)}
                   className={`w-full px-4 py-3 text-left transition ${
                     isActive
                       ? 'bg-blue-50/80 border-l-4 border-l-blue-600'
@@ -226,15 +254,37 @@ export function App() {
             })
           )}
         </div>
+
+        <div className="flex border-t border-slate-200 pb-[env(safe-area-inset-bottom)]">
+          <button
+            type="button"
+            onClick={() => setUsageOpen(true)}
+            className="flex flex-1 items-center justify-center gap-2 px-3 py-3.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50 md:py-3"
+          >
+            <Coins className="h-4 w-4" />
+            Gastos com IA
+          </button>
+          {installApp && (
+            <button
+              type="button"
+              onClick={installApp}
+              className="flex flex-1 items-center justify-center gap-2 border-l border-slate-200 px-3 py-3.5 text-sm font-medium text-blue-600 transition hover:bg-slate-50 md:py-3"
+            >
+              <Download className="h-4 w-4" />
+              Instalar app
+            </button>
+          )}
+        </div>
       </aside>
 
       {/* Conteúdo principal */}
-      <main className="flex-1 overflow-hidden">
+      <main className={`min-w-0 flex-1 overflow-hidden md:block ${editorOpen ? '' : 'hidden'}`}>
         {activeQuote ? (
           <QuoteEditor
             quote={activeQuote}
             onQuoteUpdated={handleQuoteUpdated}
             onQuoteDeleted={handleQuoteDeleted}
+            onBack={closeEditor}
           />
         ) : (
           <div className="flex h-full flex-col items-center justify-center p-8 text-center">
@@ -267,6 +317,8 @@ export function App() {
         onClose={() => setUploadOpen(false)}
         onCreated={handleCreated}
       />
+
+      <UsageModal open={usageOpen} onClose={() => setUsageOpen(false)} />
     </div>
   );
 }

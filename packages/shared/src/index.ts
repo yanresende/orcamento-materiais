@@ -21,6 +21,32 @@ export interface ExtractorProviderInfo {
   description: string;
 }
 
+export interface AiUsageTotals {
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  /** Soma apenas das chamadas com preço conhecido */
+  costUsd: number;
+  /** Chamadas de modelos sem preço cadastrado, fora de costUsd */
+  unpricedCalls: number;
+}
+
+export interface AiUsageGroup extends AiUsageTotals {
+  label: string;
+}
+
+export interface AiUsageMonth extends AiUsageTotals {
+  /** Formato AAAA-MM */
+  month: string;
+  byModel: AiUsageGroup[];
+  byAttendant: AiUsageGroup[];
+}
+
+export interface AiUsageReport {
+  usdBrlRate: number | null;
+  months: AiUsageMonth[];
+}
+
 export const QuoteItemSchema = z.object({
   id: z.string(),
   quoteId: z.string(),

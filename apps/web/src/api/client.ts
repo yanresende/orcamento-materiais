@@ -1,4 +1,5 @@
 import type {
+  AiUsageReport,
   CreateQuoteItemInput,
   ExtractorProviderInfo,
   QuoteDetail,
@@ -39,6 +40,11 @@ export const api = {
   async getHealth(): Promise<HealthInfo> {
     const res = await fetch('/api/health');
     return handleResponse<HealthInfo>(res);
+  },
+
+  async getUsage(): Promise<AiUsageReport> {
+    const res = await fetch('/api/usage');
+    return handleResponse<AiUsageReport>(res);
   },
 
   async listQuotes(): Promise<QuoteSummary[]> {

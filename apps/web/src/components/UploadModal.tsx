@@ -1,7 +1,8 @@
 import { useRef, useState, type DragEvent, type FormEvent } from 'react';
-import { FileUp, FileText, Loader2, Sparkles, X, ClipboardList } from 'lucide-react';
+import { Camera, FileUp, FileText, Loader2, Sparkles, X, ClipboardList } from 'lucide-react';
 import type { ExtractorProviderInfo, QuoteDetail } from '@orcamento/shared';
 import { api } from '../api/client';
+import { shrinkPhoto } from '../utils/image';
 
 interface UploadModalProps {
   open: boolean;
@@ -29,6 +30,7 @@ export function UploadModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
 
   if (!open) return null;
 
@@ -78,7 +80,7 @@ export function UploadModal({
       let created: QuoteDetail;
       if (mode === 'file' && file) {
         const fd = new FormData();
-        fd.append('file', file);
+        fd.append('file', await shrinkPhoto(file));
         fd.append('customerName', customerName.trim());
         if (providerId && providerId !== 'auto') fd.append('providerId', providerId);
         if (customerPhone.trim()) fd.append('customerPhone', customerPhone.trim());
@@ -104,9 +106,9 @@ export function UploadModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-2 sm:p-4 backdrop-blur-xs">
+      <div className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-4 sm:px-6">
           <h2 className="text-lg font-semibold text-slate-900">Nova Lista de Materiais</h2>
           <button
             type="button"
@@ -119,7 +121,7 @@ export function UploadModal({
         </div>
 
         {/* Seletor de modo */}
-        <div className="grid grid-cols-2 gap-2 bg-slate-50 px-6 pt-4 pb-2">
+        <div className="grid grid-cols-2 gap-2 bg-slate-50 px-4 pt-4 pb-2 sm:px-6">
           <button
             type="button"
             onClick={() => setMode('file')}
@@ -146,7 +148,7 @@ export function UploadModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 px-6 py-4">
+        <form onSubmit={handleSubmit} className="space-y-4 px-4 py-4 sm:px-6">
           {mode === 'file' && (
             <div>
               <div
@@ -188,7 +190,10 @@ export function UploadModal({
                   <>
                     <FileUp className="h-9 w-9 text-slate-400 mb-2" />
                     <p className="text-sm font-medium text-slate-700">
-                      Arraste o PDF ou foto aqui, ou clique para selecionar
+                      <span className="md:hidden">Toque para escolher o PDF ou a foto</span>
+                      <span className="hidden md:inline">
+                        Arraste o PDF ou foto aqui, ou clique para selecionar
+                      </span>
                     </p>
                     <p className="text-xs text-slate-500 mt-1">
                       Suporta PDF (digital ou escaneado), PNG, JPG e WEBP até 20 MB
@@ -196,6 +201,30 @@ export function UploadModal({
                   </>
                 )}
               </div>
+
+              <input
+                ref={cameraRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={(e) => {
+                  const photo = e.target.files?.[0];
+                  if (photo) {
+                    setFile(photo);
+                    setError(null);
+                  }
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => cameraRef.current?.click()}
+                className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-blue-600 px-3 py-3 text-sm font-medium text-blue-700 hover:bg-blue-50 md:hidden"
+              >
+                <Camera className="h-4 w-4" />
+                Tirar foto da lista
+              </button>
 
               <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                 <div className="flex items-center gap-1.5">
@@ -246,8 +275,8 @@ export function UploadModal({
                 WhatsApp / Telefone
               </label>
               <input
-                type="text"
-                placeholder="(11) 99999-9999"
+                type="tel"
+                placeholder="(31) 99999-9999"
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value)}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
@@ -292,14 +321,14 @@ export function UploadModal({
               type="button"
               onClick={handleClose}
               disabled={submitting}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded-lg border border-slate-300 px-4 py-3 text-sm font-medium sm:py-2 text-slate-700 hover:bg-slate-50"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-xs hover:bg-blue-700 disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-3 text-sm font-medium sm:py-2 text-white shadow-xs hover:bg-blue-700 disabled:opacity-60"
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               {submitting

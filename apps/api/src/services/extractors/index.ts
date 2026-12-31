@@ -8,6 +8,7 @@ import {
   toProviderInfo,
   type ExtractionResult,
   type MaterialExtractorProvider,
+  type TokenUsage,
 } from './types.js';
 import { WebhookExtractorProvider } from './webhook.provider.js';
 
@@ -57,6 +58,7 @@ export async function extractMaterialsFromFile(params: {
   fileName: string;
   mimeType: string;
   providerId?: string | null;
+  onUsage?: (usage: TokenUsage) => void;
 }): Promise<ExtractionResult> {
   const buffer = await fs.readFile(params.filePath);
   const input = {
@@ -64,6 +66,7 @@ export async function extractMaterialsFromFile(params: {
     filePath: params.filePath,
     fileName: params.fileName,
     mimeType: params.mimeType,
+    onUsage: params.onUsage,
   };
 
   let primary: MaterialExtractorProvider | undefined;

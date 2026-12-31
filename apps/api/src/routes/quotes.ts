@@ -19,6 +19,7 @@ import {
   updateQuote,
   updateQuoteItem,
 } from '../db.js';
+import { recordAiUsage } from '../usage.js';
 import { extractMaterialsFromFile } from '../services/extractors/index.js';
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -109,6 +110,7 @@ quotesRouter.post('/upload', upload.single('file'), async (req, res) => {
       fileName: file.originalname,
       mimeType: file.mimetype,
       providerId,
+      onUsage: (usage) => recordAiUsage(usage, assignedTo),
     });
 
     const quote = createQuote({

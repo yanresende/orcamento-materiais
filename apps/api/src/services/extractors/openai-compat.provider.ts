@@ -93,7 +93,16 @@ export class OpenAICompatExtractorProvider implements MaterialExtractorProvider 
 
     const data = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
+    if (data.usage) {
+      input.onUsage?.({
+        provider: this.id,
+        model,
+        inputTokens: data.usage.prompt_tokens ?? 0,
+        outputTokens: data.usage.completion_tokens ?? 0,
+      });
+    }
     const content = data.choices?.[0]?.message?.content || '';
     return parseItemsFromJsonText(content);
   }

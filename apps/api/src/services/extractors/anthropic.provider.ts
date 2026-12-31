@@ -69,7 +69,16 @@ export class AnthropicExtractorProvider implements MaterialExtractorProvider {
     const data = (await res.json()) as {
       content?: Array<{ type: string; text?: string }>;
       stop_reason?: string;
+      usage?: { input_tokens?: number; output_tokens?: number };
     };
+    if (data.usage) {
+      input.onUsage?.({
+        provider: this.id,
+        model,
+        inputTokens: data.usage.input_tokens ?? 0,
+        outputTokens: data.usage.output_tokens ?? 0,
+      });
+    }
     if (data.stop_reason === 'max_tokens') {
       throw new Error('A lista é longa demais e a resposta da Anthropic foi cortada.');
     }

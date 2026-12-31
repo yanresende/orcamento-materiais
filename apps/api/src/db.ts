@@ -220,7 +220,7 @@ export function createQuote(params: CreateQuoteParams): QuoteDetail {
   const code = generateQuoteCode();
   const now = new Date().toISOString();
   const storeName =
-    params.storeName?.trim() || process.env.STORE_NAME || 'Loja de Materiais';
+    params.storeName?.trim() || process.env.STORE_NAME?.trim() || 'BH Utilidades';
 
   db.prepare(
     `INSERT INTO quotes (
