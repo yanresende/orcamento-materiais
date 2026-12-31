@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import multer from 'multer';
+import { UPLOADS_DIR } from '../config.js';
 import {
   CreateQuoteItemInputSchema,
   UpdateQuoteInputSchema,
@@ -19,9 +20,6 @@ import {
   updateQuoteItem,
 } from '../db.js';
 import { extractMaterialsFromFile } from '../services/extractors/index.js';
-
-const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
-fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 const ALLOWED_MIME_TYPES = new Set([
   'application/pdf',

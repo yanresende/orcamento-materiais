@@ -1,22 +1,16 @@
+import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import dotenv from 'dotenv';
 import express from 'express';
-import cors from 'cors';
+import { DATA_DIR, WEB_DIST_DIR } from './config.js';
 import { quotesRouter } from './routes/quotes.js';
 import {
   listExtractorProviders,
   resolveDefaultProvider,
 } from './services/extractors/index.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// Carrega o .env da raiz do monorepo
-dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
-
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
 
-app.use(cors());
 app.use(express.json({ limit: '5mb' }));
 
 app.get('/api/health', (_req, res) => {
@@ -43,6 +37,18 @@ app.get('/api/extractors', (_req, res) => {
 
 app.use('/api/quotes', quotesRouter);
 
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'Rota não encontrada.' });
+});
+
+// Em produção a própria API serve o build do frontend (em dev, quem serve é o Vite)
+if (fs.existsSync(path.join(WEB_DIST_DIR, 'index.html'))) {
+  app.use(express.static(WEB_DIST_DIR));
+  app.get('/{*path}', (_req, res) => {
+    res.sendFile(path.join(WEB_DIST_DIR, 'index.html'));
+  });
+}
+
 app.use(
   (
     err: Error,
@@ -57,6 +63,7 @@ app.use(
 
 app.listen(PORT, () => {
   const active = resolveDefaultProvider();
-  console.log(`[api] Servidor rodando em http://localhost:${PORT}`);
+  console.log(`[api] Servidor rodando na porta ${PORT}`);
+  console.log(`[api] Dados gravados em: ${DATA_DIR}`);
   console.log(`[api] Provedor de extração ativo: ${active.label} (${active.id})`);
 });

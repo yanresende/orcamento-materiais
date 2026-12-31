@@ -44,3 +44,25 @@ Se você configurar **mais de um provedor** no `.env`, o modal de upload mostra 
    ```
    - Frontend: `http://localhost:5173`
    - Backend API: `http://localhost:3001`
+
+## Deploy na Railway
+
+Um único serviço roda tudo: a API também serve o site compilado.
+
+1. Crie um projeto a partir deste repositório do GitHub, com o diretório raiz em `/`. Os comandos `pnpm build` e `pnpm start` vêm do `package.json`.
+2. Conecte um **volume** ao serviço com o caminho `/data`. Sem ele, orçamentos e arquivos são apagados a cada deploy.
+3. Defina as variáveis:
+
+   | Variável | Valor |
+   |---|---|
+   | `DATA_DIR` | `/data` |
+   | `RAILPACK_NODE_VERSION` | `24` |
+   | `TZ` | `America/Sao_Paulo` |
+   | `STORE_NAME` | Nome da loja |
+   | `GEMINI_API_KEY` | Chave da IA (ou a de outro provedor) |
+
+   Não defina `PORT`: a Railway preenche sozinha.
+4. Em Settings, use `/api/health` como healthcheck e gere o domínio público.
+5. Mantenha **uma única réplica** (o banco é SQLite) e ative os backups do volume.
+
+> **Atenção:** o sistema ainda não tem login. Quem tiver a URL consegue ver, alterar e apagar os orçamentos.

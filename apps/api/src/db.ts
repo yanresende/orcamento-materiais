@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { DATA_DIR } from './config.js';
 import {
   calculateQuoteTotals,
   type CreateQuoteItemInput,
@@ -14,9 +15,6 @@ import {
   type UpdateQuoteInput,
   type UpdateQuoteItemInput,
 } from '@orcamento/shared';
-
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const DB_PATH = path.join(DATA_DIR, 'orcamentos.db');
 export const db = new DatabaseSync(DB_PATH);

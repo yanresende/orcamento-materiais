@@ -21,7 +21,9 @@ export class OpenAICompatExtractorProvider implements MaterialExtractorProvider 
 
   isConfigured(): boolean {
     const hasKey = Boolean(process.env.OPENAI_API_KEY?.trim());
-    const hasCustomBase = Boolean(process.env.OPENAI_BASE_URL?.trim());
+    const baseUrl = process.env.OPENAI_BASE_URL?.trim();
+    // A API oficial da OpenAI sempre exige chave; só outros endpoints podem dispensá-la
+    const hasCustomBase = Boolean(baseUrl) && !baseUrl?.includes('api.openai.com');
     // Ollama/LM Studio local pode rodar sem chave real desde que OPENAI_BASE_URL e OPENAI_MODEL estejam definidos
     return hasKey || (hasCustomBase && Boolean(process.env.OPENAI_MODEL?.trim()));
   }

@@ -19,7 +19,7 @@ export class AnthropicExtractorProvider implements MaterialExtractorProvider {
       throw new Error('ANTHROPIC_API_KEY não configurada.');
     }
 
-    const model = process.env.ANTHROPIC_MODEL?.trim() || 'claude-sonnet-4-20250514';
+    const model = process.env.ANTHROPIC_MODEL?.trim() || 'claude-sonnet-5-6';
     const base64Data = input.buffer.toString('base64');
     const isImage = input.mimeType.startsWith('image/');
 
@@ -50,7 +50,8 @@ export class AnthropicExtractorProvider implements MaterialExtractorProvider {
       },
       body: JSON.stringify({
         model,
-        max_tokens: 4096,
+        // Inclui os tokens de raciocínio do modelo, por isso a folga para listas longas
+        max_tokens: 16000,
         messages: [
           {
             role: 'user',
@@ -67,7 +68,11 @@ export class AnthropicExtractorProvider implements MaterialExtractorProvider {
 
     const data = (await res.json()) as {
       content?: Array<{ type: string; text?: string }>;
+      stop_reason?: string;
     };
+    if (data.stop_reason === 'max_tokens') {
+      throw new Error('A lista é longa demais e a resposta da Anthropic foi cortada.');
+    }
     const text = (data.content || [])
       .filter((c) => c.type === 'text' && typeof c.text === 'string')
       .map((c) => c.text)

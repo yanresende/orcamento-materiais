@@ -3,11 +3,16 @@
   "version": "1.0.0",
   "private": true,
   "description": "Sistema interno para extração de listas de materiais em PDF e precificação por funcionários",
+  "packageManager": "pnpm@11.1.3",
+  "engines": {
+    "node": ">=22.13.0 <25"
+  },
   "scripts": {
     "dev": "concurrently -n api,web -c blue,green \"pnpm --filter @orcamento/api dev\" \"pnpm --filter @orcamento/web dev\"",
     "dev:api": "pnpm --filter @orcamento/api dev",
     "dev:web": "pnpm --filter @orcamento/web dev",
     "build": "pnpm --filter @orcamento/shared build && pnpm --filter @orcamento/api build && pnpm --filter @orcamento/web build",
+    "start": "pnpm --filter @orcamento/api start",
     "typecheck": "pnpm -r typecheck"
   },
   "devDependencies": {

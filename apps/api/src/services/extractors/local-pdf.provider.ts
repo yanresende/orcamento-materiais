@@ -4,10 +4,11 @@ import type { ExtractionInput, MaterialExtractorProvider } from './types.js';
 export async function extractRawTextFromPdf(buffer: Buffer): Promise<string> {
   const pdfParseModule = await import('pdf-parse/lib/pdf-parse.js');
   const pdfParse = (pdfParseModule.default ?? pdfParseModule) as (
-    dataBuffer: Buffer,
+    dataBuffer: Uint8Array,
   ) => Promise<{ text: string }>;
 
-  const result = await pdfParse(buffer);
+  // O pdf.js antigo do pdf-parse falha ("bad XRef entry") ao receber um Buffer no Node 24
+  const result = await pdfParse(new Uint8Array(buffer));
   return result.text || '';
 }
 

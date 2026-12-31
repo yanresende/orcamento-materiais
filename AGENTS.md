@@ -39,7 +39,8 @@ orcamento-materiais/
     │   ├── data/orcamentos.db        # Banco SQLite criado automaticamente (ignorado no git)
     │   ├── uploads/                  # PDFs e imagens enviados pelos clientes (ignorado no git)
     │   └── src/
-    │       ├── index.ts              # Bootstrap Express, CORS, /api/health, /api/extractors
+    │       ├── index.ts              # Bootstrap Express, /api/health, /api/extractors e build do frontend em produção
+    │       ├── config.ts             # Carrega o .env e define DATA_DIR, UPLOADS_DIR e WEB_DIST_DIR
     │       ├── db.ts                 # Schema SQLite (quotes, quote_items) e funções CRUD
     │       ├── types.d.ts            # Declaração de módulo para pdf-parse/lib/pdf-parse.js
     │       ├── routes/
@@ -78,6 +79,8 @@ orcamento-materiais/
 - [x] **Extração modular plugável** com 5 provedores prontos (`gemini`, `openai`, `anthropic`, `webhook`, `local_pdf`), modo `EXTRACTION_PROVIDER=auto` e fallback local configurável (`EXTRACTION_FALLBACK_LOCAL=true`).
 - [x] **CRUD completo** de cotações e itens, com mudança automática de status de `pending` para `in_progress` quando o primeiro preço é preenchido.
 - [x] **Endpoints de diagnóstico**: `GET /api/health` e `GET /api/extractors`.
+- [x] **Pronto para a Railway (serviço único)**: `pnpm start` sobe a API, que também serve `apps/web/dist`. Banco e uploads ficam em `DATA_DIR` (volume persistente). Passo a passo no `README.md`. Não criar `railway.json`: a Railway descontinuou o Config as Code.
+- [x] **Sem CORS**: frontend e API usam a mesma origem (em dev, via proxy do Vite).
 
 ### Frontend (`apps/web`)
 - [x] **Sidebar de cotações** com busca (cliente, código, atendente), filtro por status e barra de progresso (`precificados/total`).
@@ -140,6 +143,9 @@ pnpm dev
 # Build completo (ordem: shared -> api -> web)
 pnpm build
 
+# Rodar em produção após o build (API + site na mesma porta)
+pnpm start
+
 # Checagem de tipos em todos os pacotes
 pnpm typecheck
 ```
@@ -164,8 +170,8 @@ pnpm typecheck
 
 ### Prioridade Baixa / Infraestrutura e Qualidade
 - [ ] **Testes automatizados** (`vitest` ou `node:test`): testes unitários para `calculateQuoteTotals`, `buildWhatsAppSummary`, `parseItemsFromJsonText`, `LocalPdfExtractorProvider` e testes de integração das rotas HTTP.
-- [ ] **Autenticação interna (opcional)**: login simples (usuário/senha ou PIN) caso o sistema seja exposto fora da rede local.
-- [ ] **Deploy em rede local / Docker**: `Dockerfile` + `docker-compose.yml` servindo o build estático do `apps/web` pelo próprio Express em produção (1 única porta na intranet da loja) com volumes persistentes para `data/` e `uploads/`.
+- [ ] **Autenticação interna**: login simples (usuário/senha ou PIN). Adiado por decisão do dono do projeto; sem ele, quem tiver a URL pública acessa e altera tudo.
+- [ ] **Docker para rede local**: `Dockerfile` + `docker-compose.yml` com volume persistente em `DATA_DIR` (o Express já serve o frontend).
 - [ ] **Backup automático do SQLite**: rotina simples para copiar `apps/api/data/orcamentos.db` periodicamente.
 
 ---
