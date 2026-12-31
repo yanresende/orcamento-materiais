@@ -1,0 +1,695 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  FileDown,
+  MessageCircle,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import {
+  buildWhatsAppSummary,
+  calculateQuoteTotals,
+  formatCurrencyBRL,
+  type QuoteDetail,
+  type QuoteItem,
+  type QuoteStatus,
+} from '@orcamento/shared';
+import { api } from '../api/client';
+import { exportQuoteToPdf } from '../utils/pdfExport';
+import { StatusBadge } from './StatusBadge';
+
+interface QuoteEditorProps {
+  quote: QuoteDetail;
+  onQuoteUpdated: (quote: QuoteDetail) => void;
+  onQuoteDeleted: (id: string) => void;
+}
+
+function parseLocalizedNumber(raw: string): number | null {
+  const cleaned = raw.trim().replace(/\./g, '').replace(',', '.');
+  if (!cleaned) return null;
+  const num = Number(cleaned);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+function formatInputPrice(value: number | null): string {
+  if (value === null || value === undefined) return '';
+  return value.toFixed(2).replace('.', ',');
+}
+
+interface ItemRowProps {
+  item: QuoteItem;
+  index: number;
+  onSave: (itemId: string, patch: Partial<QuoteItem>) => Promise<void>;
+  onDelete: (itemId: string) => Promise<void>;
+}
+
+function ItemRow({ item, index, onSave, onDelete }: ItemRowProps) {
+  const [description, setDescription] = useState(item.description);
+  const [quantity, setQuantity] = useState(String(item.quantity).replace('.', ','));
+  const [unit, setUnit] = useState(item.unit);
+  const [brand, setBrand] = useState(item.brand ?? '');
+  const [priceStr, setPriceStr] = useState(formatInputPrice(item.unitPrice));
+  const [notes, setNotes] = useState(item.notes ?? '');
+
+  useEffect(() => {
+    setDescription(item.description);
+    setQuantity(String(item.quantity).replace('.', ','));
+    setUnit(item.unit);
+    setBrand(item.brand ?? '');
+    setPriceStr(formatInputPrice(item.unitPrice));
+    setNotes(item.notes ?? '');
+  }, [item]);
+
+  const parsedPrice = parseLocalizedNumber(priceStr);
+  const parsedQty = parseLocalizedNumber(quantity) ?? item.quantity;
+  const lineTotal = item.available && parsedPrice !== null ? parsedQty * parsedPrice : null;
+
+  async function commitChanges() {
+    const nextQty = parseLocalizedNumber(quantity) ?? item.quantity;
+    const nextPrice = parseLocalizedNumber(priceStr);
+    const nextDesc = description.trim() || item.description;
+    const nextUnit = unit.trim() || 'un';
+    const nextBrand = brand.trim() || null;
+    const nextNotes = notes.trim() || null;
+
+    const changed =
+      nextDesc !== item.description ||
+      nextQty !== item.quantity ||
+      nextUnit !== item.unit ||
+      nextBrand !== item.brand ||
+      nextPrice !== item.unitPrice ||
+      nextNotes !== item.notes;
+
+    if (!changed) return;
+
+    await onSave(item.id, {
+      description: nextDesc,
+      quantity: nextQty,
+      unit: nextUnit,
+      brand: nextBrand,
+      unitPrice: nextPrice,
+      notes: nextNotes,
+    });
+  }
+
+  return (
+    <tr
+      className={`border-b border-slate-100 transition hover:bg-slate-50/80 ${
+        !item.available ? 'bg-slate-50/90 opacity-60' : ''
+      }`}
+    >
+      <td className="px-2 py-2 text-center text-xs text-slate-400">{index + 1}</td>
+
+      <td className="px-2 py-2 text-center">
+        <input
+          type="checkbox"
+          checked={item.available}
+          title={item.available ? 'Item disponível' : 'Item indisponível'}
+          onChange={(e) => void onSave(item.id, { available: e.target.checked })}
+          className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+        />
+      </td>
+
+      <td className="px-2 py-1.5 min-w-[220px]">
+        <input
+          type="text"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          onBlur={() => void commitChanges()}
+          className={`w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-sm hover:border-slate-200 focus:border-blue-500 focus:bg-white focus:outline-none ${
+            !item.available ? 'line-through text-slate-500' : 'text-slate-900 font-medium'
+          }`}
+        />
+      </td>
+
+      <td className="px-1.5 py-1.5 w-20">
+        <input
+          type="text"
+          inputMode="decimal"
+          value={quantity}
+          onChange={(e) => setQuantity(e.target.value)}
+          onBlur={() => void commitChanges()}
+          className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-right text-sm focus:border-blue-500 focus:outline-none"
+        />
+      </td>
+
+      <td className="px-1.5 py-1.5 w-16">
+        <input
+          type="text"
+          value={unit}
+          onChange={(e) => setUnit(e.target.value)}
+          onBlur={() => void commitChanges()}
+          className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-center text-sm focus:border-blue-500 focus:outline-none"
+        />
+      </td>
+
+      <td className="px-1.5 py-1.5 w-32">
+        <input
+          type="text"
+          placeholder="Marca"
+          value={brand}
+          onChange={(e) => setBrand(e.target.value)}
+          onBlur={() => void commitChanges()}
+          className="w-full rounded border border-transparent bg-transparent px-2 py-1 text-sm text-slate-700 hover:border-slate-200 focus:border-blue-500 focus:bg-white focus:outline-none"
+        />
+      </td>
+
+      <td className="px-1.5 py-1.5 w-32">
+        <div className="relative">
+          <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs text-slate-400">
+            R$
+          </span>
+          <input
+            type="text"
+            inputMode="decimal"
+            placeholder="0,00"
+            disabled={!item.available}
+            value={priceStr}
+            onChange={(e) => setPriceStr(e.target.value)}
+            onBlur={() => void commitChanges()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.currentTarget.blur();
+              }
+            }}
+            className={`w-full rounded border pl-7 pr-2 py-1 text-right text-sm font-medium focus:border-blue-500 focus:outline-none ${
+              parsedPrice !== null
+                ? 'border-emerald-300 bg-emerald-50/40 text-slate-900'
+                : 'border-amber-300 bg-amber-50/40 text-slate-900'
+            } disabled:bg-slate-100 disabled:border-slate-200`}
+          />
+        </div>
+      </td>
+
+      <td className="px-2 py-2 text-right text-sm font-semibold text-slate-800 whitespace-nowrap w-28">
+        {lineTotal !== null ? formatCurrencyBRL(lineTotal) : '—'}
+      </td>
+
+      <td className="px-1.5 py-1.5 w-36">
+        <input
+          type="text"
+          placeholder="Obs."
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          onBlur={() => void commitChanges()}
+          className="w-full rounded border border-transparent bg-transparent px-2 py-1 text-xs text-slate-600 hover:border-slate-200 focus:border-blue-500 focus:bg-white focus:outline-none"
+        />
+      </td>
+
+      <td className="px-2 py-2 text-center w-10">
+        <button
+          type="button"
+          onClick={() => void onDelete(item.id)}
+          title="Remover item"
+          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+      </td>
+    </tr>
+  );
+}
+
+export function QuoteEditor({
+  quote,
+  onQuoteUpdated,
+  onQuoteDeleted,
+}: QuoteEditorProps) {
+  const [showSource, setShowSource] = useState(false);
+  const [copiedWhatsApp, setCopiedWhatsApp] = useState(false);
+
+  // Novo item rápido
+  const [newDesc, setNewDesc] = useState('');
+  const [newQty, setNewQty] = useState('1');
+  const [newUnit, setNewUnit] = useState('un');
+  const [newPrice, setNewPrice] = useState('');
+
+  // Campos de cabeçalho editáveis
+  const [customerName, setCustomerName] = useState(quote.customerName);
+  const [customerPhone, setCustomerPhone] = useState(quote.customerPhone ?? '');
+  const [assignedTo, setAssignedTo] = useState(quote.assignedTo ?? '');
+  const [storeName, setStoreName] = useState(quote.storeName);
+  const [discountPercent, setDiscountPercent] = useState(String(quote.discountPercent));
+  const [validDays, setValidDays] = useState(String(quote.validDays));
+  const [notes, setNotes] = useState(quote.notes ?? '');
+
+  useEffect(() => {
+    setCustomerName(quote.customerName);
+    setCustomerPhone(quote.customerPhone ?? '');
+    setAssignedTo(quote.assignedTo ?? '');
+    setStoreName(quote.storeName);
+    setDiscountPercent(String(quote.discountPercent));
+    setValidDays(String(quote.validDays));
+    setNotes(quote.notes ?? '');
+    setShowSource(false);
+  }, [quote.id]);
+
+  const totals = calculateQuoteTotals(quote.items, quote.discountPercent);
+  const hasSourceFile = Boolean(quote.sourceFilePath);
+  const isSourceImage = quote.sourceMimeType?.startsWith('image/');
+
+  async function saveHeader(patch: Parameters<typeof api.updateQuote>[1]) {
+    const updated = await api.updateQuote(quote.id, patch);
+    onQuoteUpdated(updated);
+  }
+
+  async function handleSaveItem(itemId: string, patch: Partial<QuoteItem>) {
+    await api.updateItem(quote.id, itemId, {
+      description: patch.description,
+      quantity: patch.quantity,
+      unit: patch.unit,
+      brand: patch.brand,
+      unitPrice: patch.unitPrice,
+      available: patch.available,
+      notes: patch.notes,
+    });
+    const refreshed = await api.getQuote(quote.id);
+    onQuoteUpdated(refreshed);
+  }
+
+  async function handleDeleteItem(itemId: string) {
+    await api.deleteItem(quote.id, itemId);
+    const refreshed = await api.getQuote(quote.id);
+    onQuoteUpdated(refreshed);
+  }
+
+  async function handleAddItem(e: FormEvent) {
+    e.preventDefault();
+    if (!newDesc.trim()) return;
+
+    await api.addItem(quote.id, {
+      description: newDesc.trim(),
+      quantity: parseLocalizedNumber(newQty) ?? 1,
+      unit: newUnit.trim() || 'un',
+      unitPrice: parseLocalizedNumber(newPrice),
+      available: true,
+    });
+
+    setNewDesc('');
+    setNewQty('1');
+    setNewUnit('un');
+    setNewPrice('');
+
+    const refreshed = await api.getQuote(quote.id);
+    onQuoteUpdated(refreshed);
+  }
+
+  async function handleCopyWhatsApp() {
+    const summary = buildWhatsAppSummary(quote);
+    await navigator.clipboard.writeText(summary);
+    setCopiedWhatsApp(true);
+    setTimeout(() => setCopiedWhatsApp(false), 2500);
+  }
+
+  function handleOpenWhatsAppWeb() {
+    const summary = buildWhatsAppSummary(quote);
+    const digits = (quote.customerPhone || '').replace(/\D/g, '');
+    const phoneWithCountry =
+      digits.length === 10 || digits.length === 11 ? `55${digits}` : digits;
+    const url = phoneWithCountry
+      ? `https://wa.me/${phoneWithCountry}?text=${encodeURIComponent(summary)}`
+      : `https://wa.me/?text=${encodeURIComponent(summary)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  async function handleDeleteQuote() {
+    if (!window.confirm(`Excluir o orçamento #${quote.code} de ${quote.customerName}?`)) {
+      return;
+    }
+    await api.deleteQuote(quote.id);
+    onQuoteDeleted(quote.id);
+  }
+
+  return (
+    <div className="flex h-full flex-col overflow-hidden">
+      {/* Topbar do Orçamento */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-6 py-4">
+        <div className="flex items-center gap-3">
+          <div>
+            <div className="flex items-center gap-2.5">
+              <h1 className="text-lg font-bold text-slate-900">#{quote.code}</h1>
+              <StatusBadge status={quote.status} />
+              <select
+                value={quote.status}
+                onChange={(e) => void saveHeader({ status: e.target.value as QuoteStatus })}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
+              >
+                <option value="pending">Aguardando</option>
+                <option value="in_progress">Precificando</option>
+                <option value="ready">Pronto</option>
+                <option value="sent">Enviado</option>
+              </select>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {totals.pricedItems} de {totals.totalItems} itens precificados
+              {quote.sourceFileName ? ` • Arquivo: ${quote.sourceFileName}` : ' • Lista manual'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {hasSourceFile && (
+            <button
+              type="button"
+              onClick={() => setShowSource((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition ${
+                showSource
+                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {showSource ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              {showSource ? 'Ocultar Original' : 'Ver PDF Original'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void handleCopyWhatsApp()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-700 hover:bg-emerald-100"
+          >
+            {copiedWhatsApp ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+            {copiedWhatsApp ? 'Copiado!' : 'Copiar WhatsApp'}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenWhatsAppWeb}
+            title="Abrir direto no WhatsApp"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700"
+          >
+            <MessageCircle className="h-4 w-4" />
+            WhatsApp
+          </button>
+
+          <button
+            type="button"
+            onClick={() => exportQuoteToPdf(quote)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700"
+          >
+            <FileDown className="h-4 w-4" />
+            Exportar PDF
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleDeleteQuote()}
+            title="Excluir orçamento"
+            className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Área principal (com painel dividido opcional para o PDF original) */}
+      <div className="flex flex-1 overflow-hidden">
+        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+          {quote.extractionWarning && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 mt-0.5" />
+              <div>{quote.extractionWarning}</div>
+            </div>
+          )}
+
+          {/* Dados do Cliente e da Loja */}
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">Cliente</label>
+              <input
+                type="text"
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                onBlur={() => {
+                  if (customerName.trim() && customerName !== quote.customerName) {
+                    void saveHeader({ customerName: customerName.trim() });
+                  }
+                }}
+                className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm font-medium focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">
+                WhatsApp / Telefone
+              </label>
+              <input
+                type="text"
+                value={customerPhone}
+                onChange={(e) => setCustomerPhone(e.target.value)}
+                onBlur={() => {
+                  const next = customerPhone.trim() || null;
+                  if (next !== quote.customerPhone) void saveHeader({ customerPhone: next });
+                }}
+                className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">
+                Atendente
+              </label>
+              <input
+                type="text"
+                placeholder="Nome do funcionário"
+                value={assignedTo}
+                onChange={(e) => setAssignedTo(e.target.value)}
+                onBlur={() => {
+                  const next = assignedTo.trim() || null;
+                  if (next !== quote.assignedTo) void saveHeader({ assignedTo: next });
+                }}
+                className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">
+                Nome da Loja (no PDF)
+              </label>
+              <input
+                type="text"
+                value={storeName}
+                onChange={(e) => setStoreName(e.target.value)}
+                onBlur={() => {
+                  if (storeName.trim() && storeName !== quote.storeName) {
+                    void saveHeader({ storeName: storeName.trim() });
+                  }
+                }}
+                className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Tabela de Itens */}
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    <th className="px-2 py-3 text-center w-8">#</th>
+                    <th className="px-2 py-3 text-center w-10" title="Disponível em estoque">
+                      Disp.
+                    </th>
+                    <th className="px-2 py-3">Material / Descrição</th>
+                    <th className="px-2 py-3 text-right">Qtd</th>
+                    <th className="px-2 py-3 text-center">Un</th>
+                    <th className="px-2 py-3">Marca</th>
+                    <th className="px-2 py-3 text-right">Preço Unit.</th>
+                    <th className="px-2 py-3 text-right">Subtotal</th>
+                    <th className="px-2 py-3">Obs.</th>
+                    <th className="px-2 py-3 w-10" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {quote.items.length === 0 ? (
+                    <tr>
+                      <td colSpan={10} className="px-4 py-10 text-center text-sm text-slate-500">
+                        Nenhum item nesta lista ainda. Adicione o primeiro material abaixo.
+                      </td>
+                    </tr>
+                  ) : (
+                    quote.items.map((item, idx) => (
+                      <ItemRow
+                        key={item.id}
+                        item={item}
+                        index={idx}
+                        onSave={handleSaveItem}
+                        onDelete={handleDeleteItem}
+                      />
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Adicionar novo item rápido */}
+            <form
+              onSubmit={(e) => void handleAddItem(e)}
+              className="flex flex-wrap items-center gap-2 border-t border-slate-200 bg-slate-50/70 px-3 py-2.5"
+            >
+              <input
+                type="text"
+                placeholder="Adicionar novo material..."
+                value={newDesc}
+                onChange={(e) => setNewDesc(e.target.value)}
+                className="flex-1 min-w-[200px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                inputMode="decimal"
+                placeholder="Qtd"
+                value={newQty}
+                onChange={(e) => setNewQty(e.target.value)}
+                className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right text-sm focus:border-blue-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                placeholder="Un"
+                value={newUnit}
+                onChange={(e) => setNewUnit(e.target.value)}
+                className="w-16 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-center text-sm focus:border-blue-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                inputMode="decimal"
+                placeholder="Preço (R$)"
+                value={newPrice}
+                onChange={(e) => setNewPrice(e.target.value)}
+                className="w-28 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right text-sm focus:border-blue-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!newDesc.trim()}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-40"
+              >
+                <Plus className="h-4 w-4" />
+                Adicionar
+              </button>
+            </form>
+          </div>
+
+          {/* Rodapé: Observações + Resumo Financeiro */}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">
+                    Desconto (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={0.5}
+                    value={discountPercent}
+                    onChange={(e) => setDiscountPercent(e.target.value)}
+                    onBlur={() => {
+                      const val = Math.min(100, Math.max(0, Number(discountPercent) || 0));
+                      if (val !== quote.discountPercent) void saveHeader({ discountPercent: val });
+                    }}
+                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">
+                    Validade (dias)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={validDays}
+                    onChange={(e) => setValidDays(e.target.value)}
+                    onBlur={() => {
+                      const val = Math.max(1, Math.round(Number(validDays) || 7));
+                      if (val !== quote.validDays) void saveHeader({ validDays: val });
+                    }}
+                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-500 mb-1">
+                  Observações gerais (aparece no PDF e WhatsApp)
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="Condições de pagamento, frete, prazo de entrega..."
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  onBlur={() => {
+                    const next = notes.trim() || null;
+                    if (next !== quote.notes) void saveHeader({ notes: next });
+                  }}
+                  className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-900 p-5 text-white flex flex-col justify-between">
+              <div className="space-y-2 text-sm">
+                <div className="flex justify-between text-slate-300">
+                  <span>Subtotal</span>
+                  <span>{formatCurrencyBRL(totals.subtotal)}</span>
+                </div>
+                {quote.discountPercent > 0 && (
+                  <div className="flex justify-between text-emerald-400">
+                    <span>Desconto ({quote.discountPercent}%)</span>
+                    <span>-{formatCurrencyBRL(totals.discountValue)}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-4 border-t border-slate-700 pt-3 flex items-baseline justify-between">
+                <span className="text-sm font-medium text-slate-300">TOTAL</span>
+                <span className="text-2xl font-bold tracking-tight">
+                  {formatCurrencyBRL(totals.total)}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Painel lateral com o PDF ou Imagem Original */}
+        {showSource && hasSourceFile && (
+          <div className="w-[42%] min-w-[340px] border-l border-slate-200 bg-slate-100 flex flex-col">
+            <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-2.5">
+              <span className="truncate text-xs font-semibold text-slate-700">
+                Documento Original: {quote.sourceFileName}
+              </span>
+              <a
+                href={api.getFileUrl(quote.id)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
+              >
+                Abrir em nova aba
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            </div>
+            <div className="flex-1 overflow-auto p-2">
+              {isSourceImage ? (
+                <img
+                  src={api.getFileUrl(quote.id)}
+                  alt={quote.sourceFileName ?? 'Lista original'}
+                  className="mx-auto max-w-full rounded-lg shadow-xs"
+                />
+              ) : (
+                <iframe
+                  src={api.getFileUrl(quote.id)}
+                  title="PDF Original"
+                  className="h-full w-full rounded-lg border border-slate-200 bg-white"
+                />
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,17 @@
+{
+  "name": "orcamento-materiais",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sistema interno para extração de listas de materiais em PDF e precificação por funcionários",
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,green \"pnpm --filter @orcamento/api dev\" \"pnpm --filter @orcamento/web dev\"",
+    "dev:api": "pnpm --filter @orcamento/api dev",
+    "dev:web": "pnpm --filter @orcamento/web dev",
+    "build": "pnpm --filter @orcamento/shared build && pnpm --filter @orcamento/api build && pnpm --filter @orcamento/web build",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.3"
+  }
+}
